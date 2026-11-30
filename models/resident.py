@@ -66,8 +66,15 @@ class Resident(Model):
 
     def clean(self):
         """
-        A resident of any Bhawan must be Student
+        Registering a resident requires them to be a student. This is enforced
+        only when the Resident is first created: an existing resident whose
+        Student record was removed afterwards (for example by an alumni purge)
+        must still be deregisterable and editable. Enforcing it on every save
+        made deregister() and markout() raise a 500 for such residents.
         """
+
+        if not self._state.adding:
+            return
 
         Student = swapper.load_model('Kernel', 'Student')
         is_student = Student.objects.filter(person=self.person).exists()
