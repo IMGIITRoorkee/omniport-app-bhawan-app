@@ -3,7 +3,7 @@ import logging
 import swapper
 import pandas as pd
 
-from datetime import datetime
+from datetime import datetime, time
 from distutils.util import strtobool
 
 from rest_framework import mixins, viewsets, status
@@ -15,6 +15,7 @@ from django.db.models import Q
 from django.core.exceptions import ValidationError
 from django.core.exceptions import ObjectDoesNotExist
 from django.http import HttpResponse
+from django.utils import timezone
 
 from formula_one.models.generics.contact_information import ContactInformation
 from formula_one.models.generics.location_information import LocationInformation
@@ -521,14 +522,47 @@ class ResidentViewset(viewsets.ModelViewSet):
     @action(detail=True, methods=['get'])
     def deregister(self, request, hostel__code, pk):
         """
-        This method deregisters a student from the Bhawan
+        This method deregisters a student from the Bhawan.
+        An optional `end_date` query parameter (YYYY-MM-DD) sets the date the
+        student left; without it, the current date and time are used.
         """
         try:
             person = Person.objects.get(pk=pk)
             hostel = Residence.objects.get(code=hostel__code)
             resident = Resident.objects.get(person=person, hostel=hostel, is_resident=True)
+
+            end_date = datetime.now()
+            requested = request.query_params.get('end_date')
+            if requested:
+                try:
+                    leaving = datetime.strptime(requested, '%Y-%m-%d').date()
+                except ValueError:
+                    return Response(
+                        {"error": "Leaving date must be in YYYY-MM-DD format"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if leaving > timezone.localdate():
+                    return Response(
+                        {"error": "Leaving date cannot be in the future"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                joined = resident.start_date
+                if joined is not None:
+                    if timezone.is_aware(joined):
+                        joined = timezone.localtime(joined)
+                    if leaving < joined.date():
+                        return Response(
+                            {
+                                "error": "Leaving date cannot be before the joining date "
+                                         f"({joined.date():%d/%m/%Y})"
+                            },
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                if leaving != timezone.localdate():
+                    end_date = timezone.make_aware(datetime.combine(leaving, time.min))
+
             resident.is_resident = False
-            resident.end_date = datetime.now()
+            resident.end_date = end_date
             resident.save()
             return Response(
                 f"{person.full_name} succesfully deregistered from {hostel__code}"
