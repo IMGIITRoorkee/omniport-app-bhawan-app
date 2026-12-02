@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta
 
+from django.core.exceptions import ValidationError
+from django.test import SimpleTestCase
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -12,6 +14,7 @@ from bhawan_app.tests.factories import (
     create_residence,
     create_student,
 )
+from bhawan_app.utils.dates import sanitize_leaving_date
 
 
 class DeregisterEndDateTests(APITestCase):
@@ -93,3 +96,46 @@ class DeregisterEndDateTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('YYYY-MM-DD', response.json()['error'])
         self.assertTrue(self.residency().is_resident)
+
+
+class SanitizeLeavingDateTests(SimpleTestCase):
+    """
+    sanitize_leaving_date() on its own, without the view
+    """
+
+    joined = timezone.make_aware(datetime(2024, 7, 1, 10, 0))
+
+    def test_no_date_means_now(self):
+        for value in (None, ''):
+            before = datetime.now()
+            self.assertGreaterEqual(sanitize_leaving_date(value, self.joined), before)
+
+    def test_today_means_now(self):
+        before = datetime.now()
+        result = sanitize_leaving_date(timezone.localdate().isoformat(), self.joined)
+        self.assertGreaterEqual(result, before)
+
+    def test_past_date_is_start_of_that_day_in_local_time(self):
+        result = sanitize_leaving_date('2025-05-31', self.joined)
+        self.assertTrue(timezone.is_aware(result))
+        local = timezone.localtime(result)
+        self.assertEqual((local.date().isoformat(), local.hour, local.minute), ('2025-05-31', 0, 0))
+
+    def test_without_joining_date_only_the_future_is_rejected(self):
+        self.assertEqual(
+            timezone.localtime(sanitize_leaving_date('2000-01-01')).date().isoformat(), '2000-01-01'
+        )
+
+    def test_rejects_bad_dates_with_a_message(self):
+        tomorrow = (timezone.localdate() + timedelta(days=1)).isoformat()
+        cases = {
+            '31-05-2025': 'YYYY-MM-DD',
+            '2025-02-30': 'YYYY-MM-DD',
+            tomorrow: 'future',
+            '2024-06-30': 'joining date (01/07/2024)',
+        }
+        for value, message in cases.items():
+            with self.subTest(value=value):
+                with self.assertRaises(ValidationError) as caught:
+                    sanitize_leaving_date(value, self.joined)
+                self.assertIn(message, caught.exception.messages[0])
