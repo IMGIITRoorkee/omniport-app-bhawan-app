@@ -27,6 +27,7 @@ from bhawan_app.managers.services import (
     is_global_admin,
 )
 from bhawan_app.pagination.custom_pagination import CustomPagination
+from bhawan_app.utils.dates import sanitize_leaving_date
 
 
 Person = swapper.load_model("Kernel", "Person")
@@ -521,14 +522,28 @@ class ResidentViewset(viewsets.ModelViewSet):
     @action(detail=True, methods=['get'])
     def deregister(self, request, hostel__code, pk):
         """
-        This method deregisters a student from the Bhawan
+        This method deregisters a student from the Bhawan.
+        An optional `end_date` query parameter (YYYY-MM-DD) sets the date the
+        student left; without it, the current date and time are used.
         """
         try:
             person = Person.objects.get(pk=pk)
             hostel = Residence.objects.get(code=hostel__code)
             resident = Resident.objects.get(person=person, hostel=hostel, is_resident=True)
+
+            try:
+                end_date = sanitize_leaving_date(
+                    request.query_params.get('end_date'),
+                    joined=resident.start_date,
+                )
+            except ValidationError as e:
+                return Response(
+                    {"error": e.messages[0]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
             resident.is_resident = False
-            resident.end_date = datetime.now()
+            resident.end_date = end_date
             resident.save()
             return Response(
                 f"{person.full_name} succesfully deregistered from {hostel__code}"
