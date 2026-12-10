@@ -130,7 +130,7 @@ class HostelAdminViewset(viewsets.ModelViewSet):
 
             except IntegrityError:
                 return Response(
-                    "One person can hold only one office and one office can be held by one person",
+                    "One person can hold only one office, and each office except Supervisor can be held by only one person",
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -169,7 +169,7 @@ class HostelAdminViewset(viewsets.ModelViewSet):
 
             except IntegrityError:
                 return Response(
-                    "One person can hold only one office and one office can be held by one person",
+                    "One person can hold only one office, and each office except Supervisor can be held by only one person",
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
