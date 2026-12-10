@@ -68,7 +68,14 @@ class HostelAdmin(Model):
     class Meta:
         """"
         There can't be two instances of this model with
-            1. Same hostel and designation.
+            1. Same hostel and designation, except Supervisor.
             2. Same person and hostel.
         """
-        unique_together = (('hostel', 'designation'), ('person', 'hostel'))
+        unique_together = (('person', 'hostel'),)
+        constraints = [
+            models.UniqueConstraint(
+                fields=['hostel', 'designation'],
+                condition=~models.Q(designation=designations.SUPERVISOR),
+                name='unique_designation_per_hostel_except_supervisor',
+            ),
+        ]
